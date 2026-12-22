@@ -11,7 +11,7 @@
 # All steps for one database run in a single transaction, so a failed
 # migration leaves it exactly as it was.
 
-readonly SCHEMA_VERSION=1
+readonly SCHEMA_VERSION=3
 
 # SQL that takes a database from version $1-1 to version $1.
 migration_sql() {
@@ -27,6 +27,50 @@ migration_sql() {
 				primary key (iid, opt),
 				foreign key (iid) references items (iid)
 			);
+			SQL
+			;;
+		2)
+			# spaced repetition: each question has a next-review time (unix
+			# seconds; 0 = due now) and the interval that produced it.
+			# Existing progress is converted: a question with a streak gets the
+			# interval for that streak (see INTERVALS in quiz-runner.sh) and a
+			# due date spread randomly across it, so reviews don't all land on
+			# the same day. New and lapsed questions are due now.
+			cat <<-'SQL'
+			ALTER TABLE stats ADD COLUMN due integer not null default 0;
+			ALTER TABLE stats ADD COLUMN interval_days integer not null default 0;
+			UPDATE stats SET interval_days = CASE
+				WHEN attempts = 0 OR streak <= 0 THEN 0
+				WHEN streak = 1 THEN 1
+				WHEN streak = 2 THEN 3
+				WHEN streak = 3 THEN 7
+				WHEN streak = 4 THEN 16
+				WHEN streak = 5 THEN 35
+				WHEN streak = 6 THEN 75
+				WHEN streak = 7 THEN 160
+				ELSE 365 END;
+			UPDATE stats SET due = CAST(strftime('%s', 'now', 'localtime', 'start of day',
+				'+' || (abs(random()) % (interval_days + 1)) || ' days', 'utc') AS integer)
+				WHERE interval_days > 0;
+			UPDATE stats SET mastered = (streak >= 5);
+			SQL
+			;;
+		3)
+			# answer history, for progress over time (utils/progress.sh):
+			# one row per answer. session = the session's start time;
+			# streak_before > 0 means the question had already been learned;
+			# early = answered before it was due (practice ahead)
+			cat <<-'SQL'
+			CREATE TABLE IF NOT EXISTS answers(
+				iid integer not null,
+				answered_at integer not null,
+				session integer not null,
+				correct integer not null,
+				streak_before integer not null,
+				early integer not null default 0,
+				foreign key (iid) references items (iid)
+			);
+			CREATE INDEX IF NOT EXISTS answers_by_time ON answers (answered_at);
 			SQL
 			;;
 	esac

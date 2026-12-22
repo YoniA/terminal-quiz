@@ -2,7 +2,7 @@
 
 # Import questions from a formatted text file into a quiz database.
 #
-#   utils/db-populator.sh [database] [questions_file]
+#   utils/db-populator.sh [--check] [database] [questions_file]
 #
 # defaults: quiz.db, questions.txt. See README ("Automate new questions
 # upload") for the file format.
@@ -11,6 +11,15 @@
 # are reported and nothing is imported. Valid files are imported in a single
 # transaction, so an import either fully succeeds or leaves the database
 # unchanged.
+#
+# --check  validate only (against the database's domains and schema);
+#          never writes to the database
+
+check_only=false
+if [[ "$1" == "--check" ]]; then
+	check_only=true
+	shift
+fi
 
 db=${1:-quiz.db}
 file=${2:-questions.txt}
@@ -134,6 +143,11 @@ rm -f "$sql_file.err"
 
 if (( imported == 0 )); then
 	echo "No questions found in '$file'; nothing imported."
+	exit 0
+fi
+
+if $check_only; then
+	echo "OK: $imported valid question(s) in $file ($with_exp with explanations). Nothing imported (--check)."
 	exit 0
 fi
 

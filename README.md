@@ -30,7 +30,10 @@ This should display a random question in the terminal.
 
 # Synopsis
 
-The full command syntax is `./quiz_runner.sh [-d database] [-t topic]`.
+The full command syntax is `./quiz-runner.sh [-d database] [-t topic_id] [-o] [-a]`.
+
+* `-o` - among questions with the same priority, ask them in order of creation instead of randomly.
+* `-a` - practice ahead: also ask questions that aren't due yet (see [Spaced repetition](#spaced-repetition)).
 
 The `-d` and `-t` flags are optional, and when invoked without them a random topic question from the default database (that comes with the clone) will be displayed.
 
@@ -57,9 +60,10 @@ The default databse, `quiz.db`, is created according to the following schemas:
 ```sql
 CREATE TABLE items(iid integer primary key, stem text not null, ans1 text, ans2 text, ans3 text, ans4 text);
 CREATE TABLE keys(iid integer not null, key string not null, foreign key (iid) references items (iid));
-CREATE TABLE stats(iid integer not null, attempts integer not null, rights integer not null, streak integer not null, mastered boolean not null, foreign key (iid) references items (iid));
+CREATE TABLE stats(iid integer not null, attempts integer not null, rights integer not null, streak integer not null, mastered boolean not null, due integer not null default 0, interval_days integer not null default 0, foreign key (iid) references items (iid));
 CREATE TABLE domains(did integer primary key, title text not null);
 CREATE TABLE items_domains(iid integer not null, did integer not null, foreign key (iid) references items (iid), foreign key (did) references domains (did));
+CREATE TABLE answers(iid integer not null, answered_at integer not null, session integer not null, correct integer not null, streak_before integer not null, early integer not null default 0, foreign key (iid) references items (iid));
 CREATE TABLE explanations(iid integer not null, opt text not null check (opt in ('a','b','c','d')), explanation text not null, primary key (iid, opt), foreign key (iid) references items (iid));
 ```
 
@@ -84,7 +88,9 @@ These tables are outlined bellow:
 * `attemts` - total number of answer attempts
 * `rights` - total number of correct answers
 * `streak` - number of consecutive correct answers. incremented by 1 upon correct answer; set to 0 otherwise.
-* `mastered` - if `streak` reaches predefined threshold (defined as `MASTERED_THRESHOLD` in `quiz_runner.sh`, the question is considered mastered, and won't show again.
+* `mastered` - 1 when `streak` has reached `MASTERED_THRESHOLD` (5, in `quiz-runner.sh`). See [Spaced repetition](#spaced-repetition).
+* `due` - when the question is next due, as unix time (0 = due now). Added by schema v2.
+* `interval_days` - the interval that set `due` (0 for new questions and for wrong answers). Added by schema v2.
 
 ## domains
 * `did` - domain id
@@ -100,6 +106,20 @@ These tables are outlined bellow:
 * `explanation` - why that option is correct or incorrect. May span multiple lines.
 
 Explanations are optional per option: a question may have explanations for all, some or none of its options.
+
+
+# Ending a session
+
+At the answer prompt, type `X` (capital) to quit; lowercase `x` still deletes the question. Whenever the quiz exits (`X`, the exit key after a question, Ctrl-C, or no questions left), it prints a short session summary:
+
+```
+  Session summary
+
+  Answered: 12   Correct: 9 (75%)   Wrong: 3
+  Skipped: 2   Mastered: 1   Best run: 5   Time: 8m 32s
+```
+
+*Best run* is the longest run of consecutive correct answers in the session. Nothing is printed if no question was answered or skipped.
 
 
 # Explanations
@@ -124,16 +144,62 @@ For each database that needs changes, the script:
 2. writes a backup next to it, e.g. `quiz.db.bak-20261222-161500`, and verifies the backup's integrity;
 3. applies the schema changes in a single transaction, so a failure leaves the database untouched.
 
-The schema version is stored in the database itself (`PRAGMA user_version`). Existing questions, topics and statistics are not modified.
+The schema version is stored in the database itself (`PRAGMA user_version`). Migrations so far:
+
+* **v1** - adds the `explanations` table.
+* **v3** - adds the `answers` table: a history of every answer, used by `utils/progress.sh`. History starts from the first session after migrating.
+* **v2** - adds spaced-repetition scheduling (`due`, `interval_days` in `stats`). Existing progress is kept: a question you've answered gets the interval matching its current streak, with its due date spread across that interval so the reviews don't all land on one day. New questions, and ones whose streak is 0, are due now.
 
 
 
-# Ageing algorithm
+# Spaced repetition
 
-As you answer questions, basic statistics are collected, such as success rate, streak (consecutive correct answers for the question), etc. As the streak of a question is incremented, the proirity of that question is lowered, in favor of harder questions (with lower streak level). The script fetches a random question with the lowest streak level. This means that you will see the questions you struggle with the most again and again.
+Questions come back at growing intervals, so what you learn moves into long-term memory instead of being crammed and forgotten.
 
-This technique makes learning more efficient.
+Each correct answer, given when a question is due, moves it to the next interval:
 
+| Correct in a row | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8+ |
+|---|---|---|---|---|---|---|---|---|
+| Next review in | 1 day | 3 days | 7 | 16 | 35 | 75 | 160 | 365 |
+
+* A **wrong answer** resets the streak: the question comes back after about 5 minutes (so you relearn it in the same session), then climbs the ladder again from 1 day.
+* Due dates are calendar days: a question due "in 3 days" is available all that day. Longer intervals get a little random spread (about 10%) so questions learned together don't all come due on the same day.
+* A question is **mastered** after 5 correct answers in a row. Because those answers are spread over weeks, that reflects real retention. Mastered questions keep coming back at long intervals.
+* Each session asks due reviews first (weakest first), then new questions. The title shows how many are due and how many are new.
+* When nothing is due, the quiz says when the next review is. To keep going anyway, run with `-a` (**practice ahead**): it asks questions that aren't due yet. Correct early answers don't change a question's schedule; wrong ones still count.
+
+The intervals are set in `INTERVALS` at the top of `quiz-runner.sh`.
+
+Databases that haven't been migrated to schema v2 (see [Migrating databases](#migrating-databases)) keep the original behavior: questions with the lowest streak first, and a mastered question is never shown again.
+
+
+
+# Progress
+
+`utils/progress.sh [database]` shows how your learning is going:
+
+```
+  Progress · frontier.db · Tue 22 Dec 2026
+
+  #   Topic                     Total  New Learning   Mastered  Due Next 7d
+  1   bitcoin                       4    2        2     0 (0%)    0       2
+  2   LLM book - overview         100   87       13     0 (0%)    7       6
+  3   LLM book - tokenization      87   62       25     0 (0%)    3      22
+      Total                       191  151       40     0 (0%)   10      30
+
+  Reviews due   today 15 · tomorrow 38 · next 7 days 40     New 151
+
+  Activity
+  Last 14 days    ▇▇▄··▇▆█▄█·██▃   today: 6
+  Accuracy        74% (7 days) · 76% (30 days)
+  Retention       82% of 224 reviews of learned questions (30 days)
+  Study streak    3 days
+  Last 30 days    17 sessions · 397 answers · 2h 41m
+```
+
+* **Learning**: answered at least once, not mastered yet. **Due**: reviews due now; **Next 7d**: reviews coming up in the next week.
+* **Retention** is how often you recalled a question you'd already learned when it came due: the best single measure of whether the reviews are working.
+* Activity is based on the answer history, recorded from schema v3 on (one row per answer, in the `answers` table).
 
 
 # The utils directory :toolbox:
@@ -149,12 +215,13 @@ To execute a script form utils:
 ### util scripts
 
 * `db-overview.sh [database]` - print question distrubution by topic in the database
-* `reset-stats.sh [database]` - reset all statistics (number of trials, streaks, mastered etc.) 
+* `reset-stats.sh [database]` - reset all statistics (number of trials, streaks, mastered, review schedule etc.) 
 * `empty-all-tables.sh [database]` - wipe off all database content, leaving only empty tables. USE WITH CAUTION!. THIS OPERATION CANNOT BE UNDONE.
 * `dump-to-text.sh [datababse]` - write all records of `item` table to a txt file named `dump_timestamp.txt` (where `timestamp` is the actual datetime at the moment of creation).
-* `db-populator.sh [database] [questions_file]` - populate db tables with content from a formatted questions file (default `questions.txt`). see bellow.
+* `db-populator.sh [--check] [database] [questions_file]` - populate db tables with content from a formatted questions file (default `questions.txt`). see bellow. With `--check`, only validate the file; nothing is written.
 * `create-question-template.sh [-e] [number]` - create a `questions.txt` file under main directory, with empty question format. If the optional number is given, it creates this number of empty questions template, as in [Automate new questions upload](#automate-new-questions-upload-robot). With `-e`, each template also includes the four explanation parts.
 * `migrate.sh [database ...]` - upgrade databases to the current schema, backing each one up first. See [Migrating databases](#migrating-databases).
+* `progress.sh [database]` - show learning progress per topic, upcoming reviews and activity over time. See [Progress](#progress).
 
 
 In all scripts above,the `database` parameter is optional, and if invoked without it the script will query the default `quiz.db` that comes with the project.
