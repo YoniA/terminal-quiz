@@ -60,7 +60,10 @@ CREATE TABLE keys(iid integer not null, key string not null, foreign key (iid) r
 CREATE TABLE stats(iid integer not null, attempts integer not null, rights integer not null, streak integer not null, mastered boolean not null, foreign key (iid) references items (iid));
 CREATE TABLE domains(did integer primary key, title text not null);
 CREATE TABLE items_domains(iid integer not null, did integer not null, foreign key (iid) references items (iid), foreign key (did) references domains (did));
+CREATE TABLE explanations(iid integer not null, opt text not null check (opt in ('a','b','c','d')), explanation text not null, primary key (iid, opt), foreign key (iid) references items (iid));
 ```
+
+The `explanations` table is added by `utils/migrate.sh` (see [Migrating databases](#migrating-databases)). Databases without it keep working; they just show no explanations.
 
 These tables are outlined bellow:
 
@@ -91,6 +94,38 @@ These tables are outlined bellow:
 * `iid` - item id
 * `did` - domain id
 
+### explanations
+* `iid` - item id
+* `opt` - the answer option this explanation belongs to (a|b|c|d, as stored in `items`, before shuffling)
+* `explanation` - why that option is correct or incorrect. May span multiple lines.
+
+Explanations are optional per option: a question may have explanations for all, some or none of its options.
+
+
+# Explanations
+
+Explanations are shown only on request. After you answer, the quiz says whether you were right (and, if not, which answer is correct). Press `e` to see the explanations for all options; the correct option's letter is shown in green and your choice, if wrong, in red.
+
+`e` is offered only when the question has explanations. Questions without explanations look exactly as before.
+
+
+# Migrating databases
+
+Run the migration once on every database you use (it is safe to run again; databases that are already up to date are skipped):
+
+```bash
+utils/migrate.sh                          # quiz.db
+utils/migrate.sh quiz.db music.db ~/other/science.db
+```
+
+For each database that needs changes, the script:
+
+1. checks it is a quiz database (has an `items` table);
+2. writes a backup next to it, e.g. `quiz.db.bak-20261222-161500`, and verifies the backup's integrity;
+3. applies the schema changes in a single transaction, so a failure leaves the database untouched.
+
+The schema version is stored in the database itself (`PRAGMA user_version`). Existing questions, topics and statistics are not modified.
+
 
 
 # Ageing algorithm
@@ -113,12 +148,13 @@ To execute a script form utils:
 
 ### util scripts
 
-* `db_overview.sh [database]` - print question distrubution by topic in the database
-* `reset_stats.sh [database]` - reset all statistics (number of trials, streaks, mastered etc.) 
-* `empty_all_tables.sh [database]` - wipe off all database content, leaving only empty tables. USE WITH CAUTION!. THIS OPERATION CANNOT BE UNDONE.
-* `dump_to_txt.sh [datababse]` - write all records of `item` table to a txt file named `dump_timestamp.txt` (where `timestamp` is the actual datetime at the moment of creation).
-* `db_populator.sh [database]` - populate db tables with content from a formatted questions file. see bellow.
-* `create_question_template.sh [number]` - create a `questions.txt` file under main directory, with empty question format. If the optional number is given, it creates this number of empty questions template, as in [Automate new questions upload](#automate-new-questions-upload-robot).
+* `db-overview.sh [database]` - print question distrubution by topic in the database
+* `reset-stats.sh [database]` - reset all statistics (number of trials, streaks, mastered etc.) 
+* `empty-all-tables.sh [database]` - wipe off all database content, leaving only empty tables. USE WITH CAUTION!. THIS OPERATION CANNOT BE UNDONE.
+* `dump-to-text.sh [datababse]` - write all records of `item` table to a txt file named `dump_timestamp.txt` (where `timestamp` is the actual datetime at the moment of creation).
+* `db-populator.sh [database] [questions_file]` - populate db tables with content from a formatted questions file (default `questions.txt`). see bellow.
+* `create-question-template.sh [-e] [number]` - create a `questions.txt` file under main directory, with empty question format. If the optional number is given, it creates this number of empty questions template, as in [Automate new questions upload](#automate-new-questions-upload-robot). With `-e`, each template also includes the four explanation parts.
+* `migrate.sh [database ...]` - upgrade databases to the current schema, backing each one up first. See [Migrating databases](#migrating-databases).
 
 
 In all scripts above,the `database` parameter is optional, and if invoked without it the script will query the default `quiz.db` that comes with the project.
@@ -174,6 +210,65 @@ In this format, the `###` separtes questions, `---` separates question parts.
 For each question, the first line is the domain id, then question body and answer options, separated by `---`. 
 The last line of the question is its anwer key (a|b|c|d);
 
+#### Adding explanations (optional)
+
+A question can have four more parts after the answer key: the explanations for answers a, b, c and d, in that order. A question therefore has either **7 parts** (no explanations) or **11 parts** (with explanations). Both kinds can be mixed in one file, so existing question files keep working unchanged.
+
+* Explanations may span multiple lines, and may contain any characters (quotes, backslashes, `$`, etc.), which are displayed as written.
+* When displayed, explanations are re-wrapped to the terminal width: a single line break is treated as a space, so you can wrap lines freely in the file. A blank line starts a new paragraph; indented lines (e.g. code) and list items (`- `, `* `, `1.`) keep their own line.
+* Leave an explanation part empty to skip that option's explanation.
+* The database must be migrated first (`utils/migrate.sh`).
+
+A complete example (also in [`examples/questions-with-explanations.txt`](examples/questions-with-explanations.txt)). The first question has explanations, the second doesn't:
+
+```
+12
+---
+What does `git commit --amend` do when nothing is staged?
+---
+Creates a new, empty commit on top of HEAD
+---
+Replaces the last commit with a new one, letting you edit its message
+---
+Reverts the last commit, keeping its changes in the working tree
+---
+Pushes the last commit to the remote again
+---
+b
+---
+No new commit is added. --amend never stacks a commit on top of HEAD;
+it *replaces* HEAD. (An empty commit needs `git commit --allow-empty`.)
+---
+Correct. --amend builds a new commit from the current index (which is
+unchanged here) and the old commit's parent, then moves the branch to it.
+
+Insight: the old commit is not edited in place -- it gets a new hash.
+That's why amending a commit you already pushed requires a force push.
+---
+That describes `git reset --soft HEAD~1` (or `--mixed`). Amend rewrites
+the last commit; it doesn't undo it.
+---
+Amend is purely local. Nothing is sent to a remote until you run
+`git push` -- and after amending a pushed commit, a plain push is
+rejected because history diverged.
+###
+12
+---
+Which file lists paths that git should not track?
+---
+.gitignore
+---
+.gitattributes
+---
+.git/config
+---
+.gitkeep
+---
+a
+```
+
+To import it: `utils/db-populator.sh quiz.db examples/questions-with-explanations.txt`.
+
 
 #### Webpage editor
 
@@ -184,16 +279,19 @@ After creating some questions, use the "Export questions" buton to generate a tx
 
 #### caveats:
 
-* the domain id should be known in advance. You can find it by running `utils/db_overview.sh`.
-* answer options cannot span multiple lines (each answer option in a single line).
+* the domain id should be known in advance, and must exist in the database. You can find it by running `utils/db-overview.sh`.
+* answer options cannot span multiple lines (each answer option in a single line). The question body and explanations can.
+* a line containing only `---` or `###` is always a separator, so it can't appear inside a question or explanation. (`---` inside a line of text is fine.)
+* in the question body and answers, backslash sequences such as `\n` are interpreted when displayed (as before). Explanations are shown exactly as written.
+* leading and trailing blank lines of each part are ignored; Windows (CRLF) line endings are accepted.
 
 3. With this format followed correctly, the `questions.txt` file is ready for upload. run the following command from the project directory:
 
 ```bash
-utils/db_populator.sh
+utils/db-populator.sh
 ```
 
-If not output is displayed, everything executed correctly.
+The whole file is validated before anything is written. If any question is invalid (wrong number of parts, unknown domain id, empty body or answer, bad key, multi-line answer, ...), every problem is reported with its question number and line, and **nothing** is imported. A valid file is imported in a single transaction, so an import either fully succeeds or leaves the database unchanged. On success, the number of imported questions is printed.
 
 
 # Features that I may add in the future :sparkles:
