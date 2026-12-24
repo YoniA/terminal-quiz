@@ -10,6 +10,11 @@ const MODES = {
   practice: { key: 'p', name: 'Practice', about: 'No limits. Early correct answers don’t change the schedule.' },
 };
 const MINUTES = [5, 7, 10];
+// Served by quiz web on this computer, the app asks the server. Anywhere else
+// (the phone version, or ?local) it runs on databases kept in the browser.
+const LOCAL = new URLSearchParams(location.search).has('local')
+  || !['localhost', '127.0.0.1'].includes(location.hostname);
+let backend = null;
 
 // ----- helpers -----
 
@@ -26,6 +31,14 @@ function h(tag, props = {}, ...children) {
 }
 
 async function api(path, body) {
+  if (LOCAL) {
+    if (!backend) {
+      try { backend = await (await import('./local.js')).browserBackend(); } catch (e) {
+        throw new Error(`The quiz couldn’t start on this device (${e.message}).`);
+      }
+    }
+    return backend.api(path, body);
+  }
   let res;
   try {
     res = await fetch(`/api/${path}`, body && {
@@ -84,8 +97,60 @@ const choice = store.get('choice', { db: null, did: null, mode: 'review', minute
 async function home() {
   let databases;
   try { ({ databases } = await api('library')); } catch (e) { return showError(e, home); }
-  if (!databases.length) return showError(new Error('No quiz databases found in databases/.'), home);
+  if (!databases.length) {
+    if (LOCAL) return welcome();
+    return showError(new Error('No quiz databases found in databases/.'), home);
+  }
   drawHome(databases);
+}
+
+// ----- databases on the phone -----
+
+function welcome() {
+  view = { keys: { Enter: loadDatabase } };
+  show(h('main', { class: 'center' },
+    h('h1', {}, 'Quiz'),
+    h('p', {}, 'Load a quiz database to start: pick a .db file, for example from iCloud Drive. It stays on this device, and so does your progress.'),
+    h('div', { class: 'actions' }, button('Load database', null, loadDatabase, 'primary'))));
+}
+
+// ask with buttons; resolves to the chosen value, or null when dismissed
+function ask(title, text, choices) {
+  return new Promise(resolve => {
+    const dialog = h('dialog', { class: 'ask' }, h('h2', {}, title), h('p', {}, text),
+      h('div', { class: 'actions' }, ...choices.map(([label, value], i) =>
+        h('button', { class: i ? 'quiet' : 'primary', onclick: () => { dialog.close(); resolve(value); } }, label))));
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(null); });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+function loadDatabase() {
+  const input = h('input', { type: 'file', hidden: true });
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    const name = file.name.replace(/\.(db|sqlite3?)$/i, '');
+    let keep = false;
+    if (backend.has(name)) {
+      keep = await ask(`Replace ${name}?`, 'You already have this database here. Keep your progress for the questions that are in both copies?',
+        [['Keep my progress', true], ['Start fresh', false], ['Cancel', null]]);
+      if (keep === null) return;
+    }
+    try {
+      const kept = await backend.add(name, new Uint8Array(await file.arrayBuffer()), keep);
+      Object.assign(choice, { db: name, did: null });
+      store.set('choice', choice);
+      if (keep) await ask(`${name} updated`, `Kept your progress for ${kept} question${kept === 1 ? '' : 's'}.`, [['OK', true]]);
+    } catch (e) {
+      await ask('Couldn’t load it', e.message, [['OK', true]]);
+    }
+    home();
+  });
+  document.body.append(input);
+  input.click();
 }
 
 function drawHome(databases) {
@@ -138,8 +203,10 @@ function drawHome(databases) {
               t.due > 0 && h('b', {}, `${t.due} due`), t.new > 0 && h('span', {}, `${t.new} new`),
               !t.due && !t.new && h('span', {}, 'up to date'))))))
       : h('p', { class: 'about' }, db.error ?? (db.ready ? 'No questions here yet.'
-          : `This database is from an older version. Run: utils/migrate.sh databases/${db.name}.db`)),
-    h('footer', {}, button('Start', '↵', () => start(), 'primary'), button('Keys', '?', () => help.showModal()))));
+          : LOCAL ? 'This database is from an older version. Run quiz migrate on it, then load it again.'
+          : `This database is from an older version. Run: quiz migrate ${db.name}`)),
+    h('footer', {}, button('Start', '↵', () => start(), 'primary'),
+      LOCAL ? button('Load database', null, loadDatabase) : button('Keys', '?', () => help.showModal()))));
   document.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -296,5 +363,8 @@ function finish(reason) {
     h('div', { class: 'actions' }, button('Topics', '↵', home, 'primary'),
       dry ? button('Practice anyway', 'p', practice) : button('Again', 'a', again))));
 }
+
+// the phone version works offline once it has been opened
+if (LOCAL && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 home();

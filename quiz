@@ -22,6 +22,7 @@ usage() {
 USAGE:
   quiz [-d database] [-t topic_id] [-o] [-a]   study in the terminal (-h for details)
   quiz web [-p port] [-n] [-d folder]           study in the browser
+  quiz phone database...                        copy databases to iCloud Drive for the phone
   quiz progress [database]                      progress across sessions
   quiz topics [database]                        list topics and their ids
   quiz import [--check] database file           import questions from a text file
@@ -56,6 +57,7 @@ run_util() {
 
 case "$1" in
 	web)       shift; exec "$HERE/quiz-web.sh" "$@" ;;
+	phone)     shift; run_util phone.sh "$@" ;;
 	progress)  shift; run_util progress.sh "$@" ;;
 	topics)    shift; run_util db-overview.sh "$@" ;;
 	import)    shift; run_util db-populator.sh "$@" ;;

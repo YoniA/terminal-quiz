@@ -41,6 +41,7 @@ quiz progress frontier
 ```
 quiz [-d database] [-t topic_id] [-o] [-a]   study in the terminal
 quiz web [-p port] [-n] [-d folder]           study in the browser
+quiz phone database...                        copy databases to iCloud Drive for the phone
 quiz progress [database]                      progress across sessions
 quiz topics [database]                        list topics and their ids
 quiz import [--check] database file           import questions from a text file
@@ -69,7 +70,32 @@ You can supply any database, given that it is structured exactly as described in
 
 It serves every database in `$QUIZ_DB_DIR`, else in the current folder (`-d folder` to choose another), and shares their questions, schedule and progress with the terminal quiz: a question answered in one is scheduled in the other. Options: `-p port`, `-n` to not open the browser. It only listens on localhost.
 
-Tests (including a check that both front ends schedule the same way): `python3 -B web/test_server.py`.
+Tests (including a check that all front ends schedule the same way): `python3 -B web/test_server.py`. The phone version's tests need `node`.
+
+
+# Phone
+
+The browser quiz also runs entirely on a phone, offline, with no server and no Mac involved. The app is a static web page (published with GitHub Pages); your databases never leave your devices.
+
+On the Mac, copy the databases you want to iCloud Drive (to `iCloud Drive/Quiz/`):
+
+```sh
+quiz phone frontier science
+```
+
+On the iPhone, once:
+
+1. open the app's address in Safari, tap Share, then **Add to Home Screen**;
+2. open it from the home screen and tap **Load database**, then pick a file from iCloud Drive → Quiz.
+
+From then on it works like the browser quiz: the same modes, explanations, math and scheduling. Progress is saved on the phone after every answer.
+
+* **New questions**: run `quiz phone <db>` again, then **Load database** on the phone and pick the file. Choose **Keep my progress** to keep streaks for the questions in both copies (same id and question text), or **Start fresh**.
+* **Progress stays on the phone.** It's never written back to the Mac or to iCloud; your own databases remain the real copies.
+* **Use it from the home screen icon.** iOS clears the data of websites not visited for 7 days, but not of home screen apps.
+* **Updates** to the app reach the phone in the background: they apply from the next launch or the one after.
+
+How it works: on any address other than `localhost`, the page runs `web/static/local.js`, a port of the server's logic, on SQLite compiled to WebAssembly ([sql.js](https://github.com/sql-js/sql.js), bundled). Databases are kept in the browser's storage (IndexedDB) and `sw.js` keeps the app available offline. To try it on the Mac: `cd web/static && python3 -m http.server`, then open http://localhost:8000/?local.
 
 
 # DB table description

@@ -107,6 +107,9 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 dialog h2 { font: 500 20px var(--font); margin: 0 0 14px; }
 dialog dl { display: grid; grid-template-columns: auto auto; gap: 9px 26px; margin: 0 0 16px; }
 dialog dd { margin: 0; color: var(--soft); }
+dialog.ask { max-width: min(360px, 86vw); }
+dialog.ask p { margin: 0 0 8px; }
+dialog.ask .actions { flex-wrap: wrap; min-height: 0; padding-bottom: 0; }
 
 @media (max-width: 600px) {
   .card { padding: 24px 20px 18px; border-radius: 10px; }
@@ -117,3 +120,4 @@ dialog dd { margin: 0; color: var(--soft); }
   .math { display: inline; }
 }
 @media (prefers-reduced-motion: reduce) { .timer i { transition: none; } }
+@media (hover: none) { kbd { display: none; } }

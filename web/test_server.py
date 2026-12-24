@@ -1,11 +1,13 @@
 """Tests for the web quiz:  python3 web/test_server.py
 
-Includes a comparison with quiz-runner.sh: the same answer to the same
-question must leave the same progress in the database.
+Includes a comparison with quiz-runner.sh and with the phone version
+(static/local.js, run with node): the same answer to the same question must
+leave the same progress in the database, and questions come in the same order.
 """
 import json
 import math
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -21,6 +23,7 @@ from pathlib import Path
 import server
 
 RUNNER = server.ROOT / "quiz-runner.sh"
+LOCAL_CLI = Path(__file__).resolve().parent / "local_cli.mjs"
 DAY = 86400
 
 
@@ -169,6 +172,115 @@ class Picking(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, closing(server.connect(make_db(tmp, self.ROWS[:1]))) as con:
             self.assertEqual(server.pick(con, None, "review", (), [1], 1), (1, False))
             self.assertEqual(server.pick(con, None, "practice", [1], (), 1), (1, True))
+
+
+def on_phone(path, op, *args):
+    out = subprocess.run(["node", LOCAL_CLI, path, op, *(json.dumps(a) for a in args)],
+                         capture_output=True, text=True, timeout=60, check=True).stdout
+    return json.loads(out)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is needed to test the phone version")
+class Phone(unittest.TestCase):
+    def test_constants_match_server(self):
+        text = (server.STATIC / "local.js").read_text()
+        self.assertEqual(tuple(map(int, re.search(r"INTERVALS = \[(.*?)\]", text)[1].split(","))), server.INTERVALS)
+        self.assertEqual(int(re.search(r"MASTERED_THRESHOLD = (\d+)", text)[1]), server.MASTERED_THRESHOLD)
+        self.assertEqual(int(re.search(r"RELEARN_DELAY = (\d+)", text)[1]), server.RELEARN_DELAY)
+        self.assertEqual(int(re.search(r"SCHEMA_VERSION = (\d+)", text)[1]), server.SCHEMA_VERSION)
+
+    def test_same_progress_as_server(self):
+        states = [(0, 0, 0, 0, 0), (3, 1, 1, -100, 1), (6, 5, 4, -DAY, 16), (12, 11, 9, -DAY, 365),
+                  (4, 3, 2, 3 * DAY, 3), (9, 8, 6, 30 * DAY, 75)]
+        cases = [(s, right) for s in states for right in (True, False)]
+
+        def compare(case):
+            state, right = case
+            with tempfile.TemporaryDirectory() as tmp:
+                a, b = make_db(tmp, [state], "a.db"), make_db(tmp, [state], "b.db")
+                phone = on_phone(a, "answer", [1, "b" if right else "a", 1])
+                with closing(server.connect(b)) as con:
+                    web = server.answer(con, 1, "b" if right else "a", 1)
+                return case, progress(a), progress(b), phone, web
+
+        with ThreadPoolExecutor(4) as pool:
+            for (state, right), (ph, ph_log), (web, web_log), phone, reply in pool.map(compare, cases):
+                with self.subTest(state=state, right=right):
+                    self.assertEqual(ph_log, web_log)
+                    self.assertEqual(ph[:4], web[:4])
+                    for k in ("correct", "key", "attempts", "rights", "streak", "mastered"):
+                        self.assertEqual(phone[k], reply[k], k)
+                    base = server.INTERVALS[min(state[2] + 1, 8) - 1] if right and state[3] <= 0 else 0
+                    if not base:
+                        self.assertEqual((ph[5], phone["message"]), (web[5], reply["message"]))
+                        self.assertLess(abs(ph[4] - web[4]), 15)
+                        continue
+                    self.assertLessEqual(abs(ph[5] - base), (base + 5) // 10)
+                    local = time.localtime(ph[4])
+                    self.assertEqual((local.tm_hour, local.tm_min, local.tm_sec), (0, 0, 0))
+                    self.assertAlmostEqual(math.ceil((ph[4] - time.time()) / DAY), ph[5], delta=1)
+
+    def test_same_order_as_server(self):
+        rows = Picking.ROWS
+        for mode in server.MODES:
+            for ordered in (False, True):
+                with self.subTest(mode=mode, ordered=ordered), tempfile.TemporaryDirectory() as tmp:
+                    path = make_db(tmp, rows)
+                    seen, skipped, last = [], [], 0
+                    for step in range(7):
+                        with closing(server.connect(path)) as con:
+                            web = list(server.pick(con, 1, mode, seen, skipped, last, ordered))
+                        phone = on_phone(path, "pick", [1, mode, seen, skipped, last, ordered])
+                        if web[1] and not ordered:
+                            # a new round starts with any question, at random
+                            self.assertEqual(phone[1], True)
+                            break
+                        if not ordered and web[0] != phone[0]:
+                            # random tie-break: only check both are equally good
+                            priority = {"review": "attempts = 0, streak",
+                                        "practice": "due > :t, attempts = 0, due, streak",
+                                        "warmup": "attempts = 0, due > :t, streak, due"}[mode]
+                            with closing(sqlite3.connect(path)) as con:
+                                key = lambda i: con.execute(f"select {priority} from stats where iid = :i",
+                                                            {"i": i, "t": int(time.time())}).fetchone()
+                                self.assertEqual(key(web[0]), key(phone[0]))
+                        else:
+                            self.assertEqual(phone, web, step)
+                        if not web[0] or web[1]:
+                            break
+                        (skipped if step == 1 else seen).append(web[0])
+                        last = web[0]
+                        if mode == "review":
+                            with closing(sqlite3.connect(path)) as con:
+                                con.execute("update stats set due = due + 1000000000 + strftime('%s','now') where iid = ?", (web[0],))
+                                con.commit()
+
+    def test_offline_files(self):
+        # sw.js must store every file the app needs, or it breaks offline
+        text = (server.STATIC / "sw.js").read_text()
+        listed = set(re.findall(r"'([\w./-]+\.\w+)'", text))
+        fonts = re.search(r"\.\.\.\[(.*?)\]\s*\.map", text, re.S)[1]
+        listed |= {f"vendor/katex/fonts/KaTeX_{f}.woff2" for f in re.findall(r"'([\w-]+)'", fonts)}
+        files = {str(p.relative_to(server.STATIC)) for p in server.STATIC.rglob("*")
+                 if p.is_file() and p.name not in ("LICENSE", "VERSION", "sw.js", ".DS_Store")}
+        self.assertEqual(listed, files)
+
+    def test_keep_progress_on_reload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = make_db(tmp, [(4, 3, 2, DAY, 3), (1, 1, 1, DAY, 1), (2, 0, 0, 100, 0)], "old.db")
+            with closing(sqlite3.connect(old)) as con:
+                con.execute("insert into answers values (1, 5, 1, 1, 1, 0)")
+                con.execute("insert into answers values (3, 6, 1, 0, 0, 0)")
+                con.commit()
+            new = make_db(tmp, [(0, 0, 0, 0, 0)] * 4, "new.db")      # question 2 changed, 4 is new
+            with closing(sqlite3.connect(new)) as con:
+                con.execute("update items set stem = 'changed' where iid = 2")
+                con.commit()
+            self.assertEqual(on_phone(new, "keep", str(old)), 2)
+            with closing(sqlite3.connect(new)) as con:
+                stats = con.execute("select iid, attempts, streak from stats order by iid").fetchall()
+                self.assertEqual(stats, [(1, 4, 2), (2, 0, 0), (3, 2, 0), (4, 0, 0)])
+                self.assertEqual(con.execute("select iid from answers order by iid").fetchall(), [(1,), (3,)])
 
 
 class Http(unittest.TestCase):
