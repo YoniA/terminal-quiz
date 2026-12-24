@@ -1,0 +1,119 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfbf9, #15181b);
+  --card: light-dark(#fff, #1c2024);
+  --ink: light-dark(#1f2529, #e4e6e4);
+  --soft: light-dark(#646c71, #979fa3);
+  --line: light-dark(#e2e4e0, #30363b);
+  --accent: light-dark(#1f6f78, #6cc0c7);
+  --right: light-dark(#26734a, #7cc99a);
+  --right-bg: light-dark(#ecf6f0, #1c3026);
+  --wrong: light-dark(#ad3b32, #ec9186);
+  --wrong-bg: light-dark(#fbefed, #38211f);
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font); }
+#app { min-height: 100dvh; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+kbd { font: 12px var(--mono); color: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+.quiet { color: var(--soft); padding: 8px 10px; border-radius: 6px; }
+.quiet:hover, .quiet[aria-pressed=true] { color: var(--ink); }
+.primary { background: var(--accent); color: var(--bg); padding: 8px 16px; border-radius: 6px; font-weight: 600; }
+.quiet kbd, .primary kbd { margin-inline-start: 8px; }
+.primary kbd { color: inherit; border-color: currentColor; opacity: .75; }
+.numbers { display: flex; gap: 14px; color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* home */
+.home { width: min(680px, 100%); margin: 0 auto; padding: 9vh 24px 0; }
+.subjects { display: flex; flex-wrap: wrap; gap: 6px 22px; font: 26px/1.3 var(--font); margin-bottom: 34px; }
+.subjects button { color: var(--soft); }
+.subjects [aria-pressed=true] { color: var(--ink); }
+.modes { display: flex; gap: 22px; border-bottom: 1px solid var(--line); }
+.modes button { padding: 8px 0; color: var(--soft); margin-bottom: -1px; border-bottom: 2px solid transparent; }
+.modes [aria-pressed=true] { color: var(--ink); border-color: var(--accent); }
+.about { color: var(--soft); min-height: 24px; margin: 14px 0 6px; }
+.settings { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 28px; margin-bottom: 20px; color: var(--soft); }
+.choices { display: flex; gap: 14px; }
+.choices [aria-pressed=true] { color: var(--accent); font-weight: 600; }
+.topics { list-style: none; margin: 0; padding: 0; }
+.topics button { width: 100%; display: flex; justify-content: space-between; gap: 20px; padding: 9px 12px; border-radius: 6px; scroll-margin: 90px; }
+.topics button:hover { background: var(--card); }
+.topics [aria-current] { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.topics b { color: var(--accent); }
+.home footer { position: sticky; bottom: 0; display: flex; justify-content: space-between; background: var(--bg); padding: 16px 0 20px; margin-top: 12px; }
+
+/* study */
+.timer { position: fixed; inset: 0 0 auto; height: 3px; }
+.timer i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1s linear; }
+header { display: flex; gap: 16px; padding: 18px 28px; color: var(--soft); }
+header .numbers { margin-inline-start: auto; }
+.mode { color: var(--accent); }
+.study { flex: 1; display: flex; flex-direction: column; justify-content: center; width: min(900px, 100%); margin: 0 auto; padding: 8px 24px 6vh; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 40px 44px 26px; }
+/* not called .text: KaTeX uses that class inside formulas */
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+h1 { font: 400 20px/1.6 var(--font); margin: 0 0 28px; text-wrap: pretty; }
+.options { display: grid; gap: 8px; }
+/* answers with formulas differ in height: give them equal rows */
+.card:not(.explained) .options:has(.katex) { grid-auto-rows: 1fr; }
+.option {
+  display: grid; grid-template-columns: 18px 1fr; column-gap: 16px;
+  align-items: baseline; align-content: center;
+  width: 100%; padding: 11px 18px; border: 1px solid var(--line); border-radius: 8px; font: 18px/1.55 var(--font);
+}
+.option:not(:disabled):hover { border-color: var(--accent); }
+.option:disabled { cursor: default; color: inherit; }
+.letter { color: var(--accent); font-weight: 600; text-align: center; }
+.body { min-width: 0; }
+.option .prose { display: block; }
+.option.right { background: var(--right-bg); border-color: var(--right); }
+.option.wrong { background: var(--wrong-bg); border-color: var(--wrong); }
+.right .letter, strong.right { color: var(--right); }
+.wrong .letter, strong.wrong, p.wrong { color: var(--wrong); }
+.explanation { display: none; white-space: pre-wrap; overflow-wrap: anywhere; font: 16px/1.6 var(--font); color: var(--soft); margin-top: 6px; }
+.explained .explanation { display: block; }
+.option.right .explanation, .option.wrong .explanation { color: var(--ink); }
+.feedback { min-height: 46px; padding-top: 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; color: var(--soft); }
+.feedback p { margin: 0; }
+.streak { display: flex; gap: 3px; }
+.streak i { width: 12px; height: 6px; border-radius: 2px; background: var(--line); }
+.streak .on { background: var(--right); }
+.actions { display: flex; gap: 6px; margin-top: 8px; padding: 8px 0 12px; min-height: 60px; }
+.study .actions { position: sticky; bottom: 0; background: var(--bg); }
+.actions > :last-child:not(:only-child) { margin-inline-start: auto; }
+code { font: .84em/1.5 var(--mono); background: var(--bg); border-radius: 4px; padding: .1em .35em; }
+code.block { display: block; padding: 12px 14px; white-space: pre; overflow-x: auto; }
+
+/* math: one scale everywhere, so a symbol has the same size inline and displayed */
+.katex { font-size: 1.16em; }
+.math .katex, .display .katex-display > .katex { white-space: normal; }
+.math { display: inline-block; max-width: 100%; }   /* breaks only if wider than the line */
+.unit { white-space: nowrap; }
+.display { display: block; overflow: auto hidden; }
+.display .katex-display { margin: 20px 0; }
+.explanation .katex-display { margin: 10px 0; text-align: left; }
+.explanation .katex-display > .katex { text-align: left; }
+
+/* summary, errors, help */
+.center { margin: auto; padding: 24px; max-width: 480px; width: 100%; }
+.summary { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; margin: 0 0 28px; }
+.summary dt { color: var(--soft); }
+.summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); padding: 26px 30px; }
+dialog::backdrop { background: rgb(0 0 0 / .35); }
+dialog h2 { font: 500 20px var(--font); margin: 0 0 14px; }
+dialog dl { display: grid; grid-template-columns: auto auto; gap: 9px 26px; margin: 0 0 16px; }
+dialog dd { margin: 0; color: var(--soft); }
+
+@media (max-width: 600px) {
+  .card { padding: 24px 20px 18px; border-radius: 10px; }
+  .study { padding-inline: 12px; justify-content: flex-start; }
+  header { padding: 14px 18px; }
+  h1 { font-size: 18px; }
+  .option { font-size: 17px; padding: 10px 12px; column-gap: 10px; }
+  .math { display: inline; }
+}
+@media (prefers-reduced-motion: reduce) { .timer i { transition: none; } }

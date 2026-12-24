@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Brain</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text x='16' y='25' font-size='28' text-anchor='middle' font-family='Georgia' font-style='italic' fill='%232b7a78'>s</text></svg>">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/katex/contrib/mhchem.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="help">
+  <h2>Keys</h2>
+  <dl>
+    <dt><kbd>a</kbd>–<kbd>d</kbd> or <kbd>1</kbd>–<kbd>4</kbd></dt><dd>answer</dd>
+    <dt><kbd>Enter</kbd> or <kbd>Space</kbd></dt><dd>next question</dd>
+    <dt><kbd>e</kbd></dt><dd>show or hide explanations</dd>
+    <dt><kbd>s</kbd></dt><dd>skip</dd>
+    <dt><kbd>q</kbd></dt><dd>end the session</dd>
+    <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>choose a topic or subject</dd>
+    <dt><kbd>r</kbd> <kbd>w</kbd> <kbd>p</kbd></dt><dd>review, warm-up, practice</dd>
+    <dt><kbd>o</kbd></dt><dd>random order or in order</dd>
+  </dl>
+  <form method="dialog"><button class="quiet">Close</button></form>
+</dialog>
+</body>
+</html>

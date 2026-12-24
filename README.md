@@ -15,42 +15,61 @@ When a certain question is answered correctly a consecutive number of times, it 
 # Prerequisites
 
 * `sqlite3`
+* `python3` (only for the browser quiz; standard library only)
 
 
 # Getting started
 
 1. clone this repo to your machine
-2. `cd` into the cloned directory
-3. add execute permissions: `sudo chmod +x quiz_runner.sh` 
-4. add some questions to the database (see how below)
-5. run `./quiz_runner.sh`
+2. put the `quiz` command on your PATH: `ln -s "$PWD/quiz" ~/.local/bin/quiz` (any folder on PATH works)
+3. add some questions to the database (see how below)
+4. run `quiz`
 
-This should display a random question in the terminal.
+This should display a question in the terminal. `quiz help` lists all commands.
+
+Your databases don't have to live in this repo. Keep them anywhere (e.g. a separate content repo) and either pass their path, or point `QUIZ_DB_DIR` at their folder and use their names:
+
+```sh
+export QUIZ_DB_DIR=~/notes/databases
+quiz -d frontier -t 7      # $QUIZ_DB_DIR/frontier.db, topic 7
+quiz progress frontier
+```
 
 
 # Synopsis
 
-The full command syntax is `./quiz-runner.sh [-d database] [-t topic_id] [-o] [-a]`.
+```
+quiz [-d database] [-t topic_id] [-o] [-a]   study in the terminal
+quiz web [-p port] [-n] [-d folder]           study in the browser
+quiz progress [database]                      progress across sessions
+quiz topics [database]                        list topics and their ids
+quiz import [--check] database file           import questions from a text file
+quiz migrate database...                      upgrade databases to the current schema
+quiz reset database                           reset all study progress
+quiz export [database]                        export questions to questions.out.txt
+quiz dump [database]                          dump questions to a text file
+quiz template [-e] [count]                    print a blank question template
+```
 
+Studying in the terminal:
+
+* `-d` - a database path, or a name found in `$QUIZ_DB_DIR` (`.db` optional). Defaults to `quiz.db`. A database that doesn't exist is an error, never created.
+* `-t` - the topic id (see `quiz topics`).
 * `-o` - among questions with the same priority, ask them in order of creation instead of randomly.
 * `-a` - practice ahead: also ask questions that aren't due yet (see [Spaced repetition](#spaced-repetition)).
 
-The `-d` and `-t` flags are optional, and when invoked without them a random topic question from the default database (that comes with the clone) will be displayed.
+`quiz` runs `quiz-runner.sh` and the scripts in `utils/`, which can also be run directly.
 
-You can supply any other database, given that it is structured exactly as described in [DB table description](#db-table-description).
-
-
-### examples:
-
-* `./quiz_runner.sh` - show random questions from the default database.
-* `./quiz_runner.sh -t Ruby` - show random qustions about Ruby from the default database.
-* `./quiz_runner.sh -d music.db` - show random questions from `music.db`
-* `./quiz_runner.sh -d music.db -t Chords` - show random questions about Chords from the `music.db`.
+You can supply any database, given that it is structured exactly as described in [DB table description](#db-table-description).
 
 
-Note: You should know the topic name in advance. This can be done by running first `utils/db_overview.sh`. This will give you an overview of the content in the database.
+# Browser quiz
 
-Note: if topic name is having several words, enclose it by double quoutes: `./quiz_runner.sh -t "Design Patterns"`.
+`quiz web` starts a local web server (http://localhost:8420) and opens the quiz in your browser. It renders LaTeX math (`\( \)` and `\[ \]`) and chemistry with KaTeX, which is bundled, so it works offline.
+
+It serves every database in `$QUIZ_DB_DIR`, else in the current folder (`-d folder` to choose another), and shares their questions, schedule and progress with the terminal quiz: a question answered in one is scheduled in the other. Options: `-p port`, `-n` to not open the browser. It only listens on localhost.
+
+Tests (including a check that both front ends schedule the same way): `python3 -B web/test_server.py`.
 
 
 # DB table description

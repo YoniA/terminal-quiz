@@ -44,7 +44,9 @@ while getopts "d:t:oah" opt
 
 				h)
 					echo -e "USAGE:"
-					echo -e "./quiz-runner.sh [-d database] [-t topic_id] [-o] [-a]"
+					echo -e "quiz [-d database] [-t topic_id] [-o] [-a]"
+					echo -e "  -d  a path, or a name looked up in \$QUIZ_DB_DIR"
+					echo -e "      (e.g. -d frontier finds \$QUIZ_DB_DIR/frontier.db)"
 					echo -e "  -o  fetch questions in order (by id) instead of randomly,"
 					echo -e "      among questions with the same streak"
 					echo -e "  -a  practice ahead: also ask questions that aren't due yet"
@@ -54,6 +56,21 @@ while getopts "d:t:oah" opt
 					;;
         esac
 done
+
+# -d takes a path, or a name in $QUIZ_DB_DIR (".db" optional). Never create a
+# database by accident: sqlite3 would make an empty file for a mistyped name.
+resolve_db() {
+	local c
+	for c in "$1" "$1.db" ${QUIZ_DB_DIR:+"$QUIZ_DB_DIR/$1" "$QUIZ_DB_DIR/$1.db"}; do
+		if [[ -f "$c" ]]; then echo "$c"; return; fi
+	done
+	return 1
+}
+db_name=$db
+if ! db=$(resolve_db "$db_name"); then
+	echo "error: database '$db_name' not found${QUIZ_DB_DIR:+ (also looked in $QUIZ_DB_DIR)}" >&2
+	exit 1
+fi
 
 # databases migrated with utils/migrate.sh have an explanations table;
 # older ones still work, just without explanations
@@ -289,8 +306,8 @@ compute_layout() {
 # print $3, word-wrapped to CONTENT_WIDTH, indented by PAD.
 # $1 is printed before the first line, $2 is its visible width (used to
 # align continuation lines under it; may contain color codes)
-# If $4 is "raw", backslashes in the text are printed as-is instead of being
-# interpreted as escapes (used for explanations, which store real newlines).
+# If $4 is "raw", the text is printed as it is stored (used for explanations,
+# which store real newlines); otherwise it goes through unescape first.
 print_wrapped() {
 	local prefix="$1" prefix_width="$2" text="$3" mode="$4"
 	local indent=$(printf '%*s' "$prefix_width" '')
@@ -305,12 +322,35 @@ print_wrapped() {
 		else
 			lead="${indent}"
 		fi
-		if [[ "$mode" == "raw" ]]; then
-			printf '%s%s%s\n' "$PAD" "$lead" "$line"
-		else
-			echo -e "${PAD}${lead}${line}"
-		fi
-	done < <(if [[ "$mode" == "raw" ]]; then printf '%s\n' "$text"; else echo -e "$text"; fi | fold -s -w "$wrap_width")
+		printf '%s%s%s\n' "$PAD" "$lead" "$line"
+	done < <(if [[ "$mode" == "raw" ]]; then printf '%s\n' "$text"; else unescape "$text"; fi | fold -s -w "$wrap_width")
+}
+
+# Questions and answers may contain the escapes \n, \t and \\. Everything
+# else, including all LaTeX between \( \) or \[ \], is printed as it is.
+# The web app follows the same rule (unescape in web/static/text.js).
+unescape() {
+	printf '%s\n' "$1" | awk '
+		{ s = s (NR > 1 ? "\n" : "") $0 }
+		END {
+			while (match(s, /\\[(\[\\nt]/)) {
+				out = out substr(s, 1, RSTART - 1)
+				c = substr(s, RSTART + 1, 1)
+				s = substr(s, RSTART + 2)
+				if (c == "n") out = out "\n"
+				else if (c == "t") out = out "\t"
+				else if (c == "\\") out = out "\\"
+				else {
+					out = out "\\" c
+					close_at = index(s, c == "(" ? "\\)" : "\\]")
+					if (close_at) {
+						out = out substr(s, 1, close_at + 1)
+						s = substr(s, close_at + 2)
+					}
+				}
+			}
+			print out s
+		}'
 }
 
 print_divider() {

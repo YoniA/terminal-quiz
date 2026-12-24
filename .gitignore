@@ -4,3 +4,4 @@ questions.txt
 quiz_runner.dev.sh
 menu.sh
 *.db.bak-*
+__pycache__/

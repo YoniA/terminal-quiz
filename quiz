@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# quiz: the single entry point to terminal-quiz.
+#
+# Install once:   ln -s "$PWD/quiz" ~/.local/bin/quiz    (any folder on PATH)
+# Optional:       export QUIZ_DB_DIR=/path/to/your/databases
+#
+# Databases can then be given by name (frontier, frontier.db) instead of by path.
+
+# follow the symlink back to the repo
+src=${BASH_SOURCE[0]}
+while [[ -L "$src" ]]; do
+	dir=$(cd -P "$(dirname "$src")" && pwd)
+	src=$(readlink "$src")
+	[[ "$src" == /* ]] || src="$dir/$src"
+done
+HERE=$(cd -P "$(dirname "$src")" && pwd)
+UTILS="$HERE/utils"
+
+usage() {
+	cat <<EOF
+USAGE:
+  quiz [-d database] [-t topic_id] [-o] [-a]   study in the terminal (-h for details)
+  quiz web [-p port] [-n] [-d folder]           study in the browser
+  quiz progress [database]                      progress across sessions
+  quiz topics [database]                        list topics and their ids
+  quiz import [--check] database file           import questions from a text file
+  quiz migrate database...                      upgrade databases to the current schema
+  quiz reset database                           reset all study progress
+  quiz export [database]                        export questions to questions.out.txt
+  quiz dump [database]                          dump questions to a text file
+  quiz template [-e] [count]                    print a blank question template
+
+A database is a path, or a name found in \$QUIZ_DB_DIR${QUIZ_DB_DIR:+ ($QUIZ_DB_DIR)}.
+EOF
+}
+
+# a database name -> its path; anything that isn't a database is left alone
+resolve() {
+	local c
+	for c in "$1" "$1.db" ${QUIZ_DB_DIR:+"$QUIZ_DB_DIR/$1" "$QUIZ_DB_DIR/$1.db"}; do
+		if [[ -f "$c" ]]; then echo "$c"; return; fi
+	done
+	echo "$1"
+}
+
+# run a util with each non-option argument resolved as a database name
+run_util() {
+	local script=$1; shift
+	local args=() a
+	for a in "$@"; do
+		if [[ "$a" == -* ]]; then args+=("$a"); else args+=("$(resolve "$a")"); fi
+	done
+	exec "$UTILS/$script" "${args[@]}"
+}
+
+case "$1" in
+	web)       shift; exec "$HERE/quiz-web.sh" "$@" ;;
+	progress)  shift; run_util progress.sh "$@" ;;
+	topics)    shift; run_util db-overview.sh "$@" ;;
+	import)    shift; run_util db-populator.sh "$@" ;;
+	migrate)   shift; run_util migrate.sh "$@" ;;
+	reset)     shift; run_util reset-stats.sh "$@" ;;
+	export)    shift; run_util export-questions.sh "$@" ;;
+	dump)      shift; run_util dump-to-text.sh "$@" ;;
+	template)  shift; exec "$UTILS/create-question-template.sh" "$@" ;;
+	help|--help) usage ;;
+	""|-*)     exec "$HERE/quiz-runner.sh" "$@" ;;
+	*)         echo "quiz: unknown command '$1'" >&2; usage >&2; exit 1 ;;
+esac
